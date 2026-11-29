@@ -1,4 +1,6 @@
-# Quac! Remote
+# Quac XR
+
+> **Fork note (DaGromflomite).** Fork of [rdefeo/quac](https://github.com/rdefeo/quac) (renamed **Quac XR**, appid kept `quac`) adding: (1) an **XRemote-style on-screen IR remote** — an `.ir` saved as a Quac link opens as a portrait button remote (button/icon drawing ported from [kala13x/flipper-xremote](https://github.com/kala13x/flipper-xremote), GPLv3), smart default order, in-remote reorder saved to a hidden `.order` sidecar; (2) folder **Move Up / Move Down**; (3) in-app **playlist builder** (Create + Add to Playlist); (4) **recursive folder delete** (delete a folder and all its contents). All verified on real Momentum firmware. GPLv3 — see root README for credits.
 
 ## Quick Action Remote Control for Flipperzero
 
