@@ -24,16 +24,29 @@ on-screen buttons mapped to the d-pad — instead of a flat list of commands. Th
   written), so from then on just pressing **OK** on that folder opens the remote. To undo it, long-press the
   folder → **Turn Off Remote**.
 
-### Remote controls
+### Remote controls (XRemote-style modules)
 
-* **Up / Down / Left / Right** — the **four buttons** shown on the current page (press to transmit)
-* **OK** — next page
-* **Back** — previous page
-* **Hold Back** — close the remote
+The remote is organised into **modules**, exactly like XRemote — each is a page of 5 buttons mapped to the
+d-pad, so the physical button you press matches its command:
 
-Remotes with more than four commands are split across pages (the header shows `Page 1/7`, etc.). Buttons are
-ordered with a smart default (Power → Input → arrows → Vol → Ch → Mute → digits → the rest); the order is
-saved per-remote.
+| Module | OK | Up | Down | Left | Right |
+|---|---|---|---|---|---|
+| **General** | Power | Input | Setup | Menu | List |
+| **Control** | Play/Pause | Ch + | Ch − | Vol − | Vol + |
+| **Navigation** | Ok | Up | Down | Left | Right |
+| **Playback** | Pause | Next | Prev | Rewind | Fast-fwd |
+| **Other** | *(next page)* | …any remaining commands, 4 per page… |
+
+Opening a remote shows the **module picker** (only modules whose commands exist in your remote are listed).
+Pick one with **OK**.
+
+* **In a module:** press a d-pad button to transmit its command.
+* **Back** → return to the module picker.
+* **Hold Back** → exit to the Quac menu.
+
+Command names are matched flexibly (e.g. a file named `Settings` fills the `Setup` slot, `Enter` fills `Ok`).
+Any commands that don't fit a standard module (numbers, Netflix, etc.) appear in the **Other** module. Hold
+the Flipper vertically, like XRemote, so the d-pad directions line up.
 
 ### Other additions
 
