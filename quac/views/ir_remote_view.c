@@ -5,11 +5,12 @@
 #include <input/input.h>
 #include <furi.h>
 
-// Button/icon drawing is ported from kala13x's flipper-xremote (GPLv3,
-// (c) 2023 Sandro Kalatozishvili) so the on-screen remote matches XRemote's look.
+// Layout + button/icon drawing are ported from kala13x's flipper-xremote (GPLv3,
+// (c) 2023 Sandro Kalatozishvili): fixed 5-button pages mapped to the d-pad, so
+// a loaded .ir remote looks and behaves exactly like XRemote.
 
 #define IRR_TITLE_MAX 48
-#define IRR_VISIBLE   5 // pills visible at once in portrait
+#define IRR_PER_PAGE  5
 
 typedef enum {
     IRRIconEnter,
@@ -26,19 +27,28 @@ struct IRRemoteView {
     View* view;
     IRRemoteTxCallback tx_callback;
     void* tx_context;
-    IRRemoteSaveCallback save_callback;
+    IRRemoteSaveCallback save_callback; // kept for API compat; unused in this view
     void* save_context;
 };
 
 typedef struct {
     char title[IRR_TITLE_MAX];
-    FuriString** names; // borrowed, display order, mutable
-    uint32_t* order; // borrowed, display->file index, mutable
+    FuriString** names; // display order, borrowed
+    uint32_t* order; // display position -> file command index, borrowed
     size_t count;
-    size_t selected;
-    size_t top;
-    bool move_mode;
+    size_t page; // current page (0-based)
+    int pressed_slot; // 0..4 slot being pressed (for animation), -1 = none
 } IRRemoteModel;
+
+// Each page slot maps to a physical key + its icon, in XRemote's order/positions.
+static const IRRIcon IRR_SLOT_ICON[IRR_PER_PAGE] = {
+    IRRIconEnter, // OK
+    IRRIconArrowUp, // Up
+    IRRIconArrowDown, // Down
+    IRRIconArrowLeft, // Left
+    IRRIconArrowRight, // Right
+};
+static const uint8_t IRR_SLOT_Y[IRR_PER_PAGE] = {27, 45, 63, 81, 99};
 
 // --- ported icon drawing (xremote_canvas_draw_icon subset) ---
 static void irr_draw_icon(Canvas* canvas, uint8_t x, uint8_t y, IRRIcon icon) {
@@ -89,49 +99,12 @@ static void irr_draw_button_wide(
     canvas_set_color(canvas, ColorBlack);
 }
 
-// Case-insensitive substring search (strcasestr is not available in the FW toolchain).
-static bool irr_has(const char* haystack, const char* needle_lc) {
-    char buf[IRR_TITLE_MAX];
-    size_t j = 0;
-    for(size_t i = 0; haystack[i] && j < sizeof(buf) - 1; i++) {
-        char c = haystack[i];
-        if(c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
-        buf[j++] = c;
-    }
-    buf[j] = '\0';
-    return strstr(buf, needle_lc) != NULL;
+static size_t irr_total_pages(const IRRemoteModel* m) {
+    if(m->count == 0) return 1;
+    return (m->count + IRR_PER_PAGE - 1) / IRR_PER_PAGE;
 }
 
-// Pick an icon that matches a command's name (best-effort, XRemote-style).
-static IRRIcon irr_icon_for_name(const char* n) {
-    if(!n) return IRRIconOk;
-    if(irr_has(n, "power")) return IRRIconEnter;
-    if(irr_has(n, "mute")) return IRRIconPause;
-    if(irr_has(n, "vol") && irr_has(n, "up")) return IRRIconArrowUp;
-    if(irr_has(n, "vol") && (irr_has(n, "dn") || irr_has(n, "down"))) return IRRIconArrowDown;
-    if(irr_has(n, "ch") && (irr_has(n, "next") || irr_has(n, "up"))) return IRRIconArrowUp;
-    if(irr_has(n, "ch") && (irr_has(n, "prev") || irr_has(n, "dn") || irr_has(n, "down")))
-        return IRRIconArrowDown;
-    if(irr_has(n, "up")) return IRRIconArrowUp;
-    if(irr_has(n, "down") || irr_has(n, "dn")) return IRRIconArrowDown;
-    if(irr_has(n, "left")) return IRRIconArrowLeft;
-    if(irr_has(n, "right")) return IRRIconArrowRight;
-    if(irr_has(n, "back") || irr_has(n, "exit")) return IRRIconBack;
-    if(irr_has(n, "ok") || irr_has(n, "enter") || irr_has(n, "select")) return IRRIconEnter;
-    return IRRIconOk;
-}
-
-static void ir_remote_fix_window(IRRemoteModel* m) {
-    if(m->count == 0) {
-        m->selected = 0;
-        m->top = 0;
-        return;
-    }
-    if(m->selected < m->top) m->top = m->selected;
-    if(m->selected >= m->top + IRR_VISIBLE) m->top = m->selected - (IRR_VISIBLE - 1);
-}
-
-// Portrait layout (64 x 128), XRemote-style pill stack.
+// Portrait layout (64 x 128): XRemote-style page of 5 d-pad buttons.
 static void ir_remote_view_draw_callback(Canvas* canvas, void* context) {
     furi_assert(canvas);
     IRRemoteModel* m = (IRRemoteModel*)context;
@@ -139,19 +112,16 @@ static void ir_remote_view_draw_callback(Canvas* canvas, void* context) {
     canvas_clear(canvas);
     canvas_set_color(canvas, ColorBlack);
 
-    // Header: remote name + position / move indicator
+    // Header: remote name + page
     canvas_set_font(canvas, FontPrimary);
     elements_multiline_text_aligned(
-        canvas, 32, 2, AlignCenter, AlignTop, m->title[0] ? m->title : "IR Remote");
+        canvas, 32, 1, AlignCenter, AlignTop, m->title[0] ? m->title : "IR Remote");
     canvas_set_font(canvas, FontSecondary);
     if(m->count) {
-        char sub[16];
-        if(m->move_mode) {
-            snprintf(sub, sizeof(sub), "- MOVE -");
-        } else {
-            snprintf(sub, sizeof(sub), "%u/%u", (unsigned)(m->selected + 1), (unsigned)m->count);
-        }
-        elements_multiline_text_aligned(canvas, 32, 14, AlignCenter, AlignTop, sub);
+        char sub[20];
+        snprintf(
+            sub, sizeof(sub), "Page %u/%u", (unsigned)(m->page + 1), (unsigned)irr_total_pages(m));
+        elements_multiline_text_aligned(canvas, 32, 13, AlignCenter, AlignTop, sub);
     }
     canvas_draw_line(canvas, 0, 23, 64, 23);
 
@@ -160,148 +130,88 @@ static void ir_remote_view_draw_callback(Canvas* canvas, void* context) {
         return;
     }
 
-    // Pills
-    for(size_t i = 0; i < IRR_VISIBLE && (m->top + i) < m->count; i++) {
-        size_t idx = m->top + i;
-        uint8_t y = 27 + (uint8_t)i * 18;
+    // Five d-pad buttons for this page
+    for(int slot = 0; slot < IRR_PER_PAGE; slot++) {
+        size_t idx = m->page * IRR_PER_PAGE + (size_t)slot;
+        if(idx >= m->count) break;
         const char* label = furi_string_get_cstr(m->names[idx]);
-        bool hot = (idx == m->selected);
-        irr_draw_button_wide(canvas, hot, 0, y, label, irr_icon_for_name(label));
-        // In move mode, mark the grabbed button with up/down carets
-        if(hot && m->move_mode) {
-            canvas_draw_str(canvas, 0, y + 11, ">");
-        }
+        irr_draw_button_wide(
+            canvas, m->pressed_slot == slot, 0, IRR_SLOT_Y[slot], label, IRR_SLOT_ICON[slot]);
     }
 
-    // Footer
+    // Footer: Back pages through / hold to exit
     canvas_set_font(canvas, FontSecondary);
-    if(m->move_mode) {
-        elements_multiline_text_aligned(canvas, 2, 128, AlignLeft, AlignBottom, "OK: done");
-    } else {
-        irr_draw_icon(canvas, 6, 124, IRRIconBack);
-        elements_multiline_text_aligned(canvas, 12, 128, AlignLeft, AlignBottom, "Exit");
-    }
+    irr_draw_icon(canvas, 6, 124, IRRIconBack);
+    const char* foot = (irr_total_pages(m) > 1) ? "next pg" : "exit";
+    elements_multiline_text_aligned(canvas, 12, 128, AlignLeft, AlignBottom, foot);
 }
 
-static void irr_swap(IRRemoteModel* m, size_t a, size_t b) {
-    FuriString* tn = m->names[a];
-    m->names[a] = m->names[b];
-    m->names[b] = tn;
-    if(m->order) {
-        uint32_t to = m->order[a];
-        m->order[a] = m->order[b];
-        m->order[b] = to;
+static int irr_key_to_slot(InputKey key) {
+    switch(key) {
+    case InputKeyOk:
+        return 0;
+    case InputKeyUp:
+        return 1;
+    case InputKeyDown:
+        return 2;
+    case InputKeyLeft:
+        return 3;
+    case InputKeyRight:
+        return 4;
+    default:
+        return -1;
     }
 }
 
 static bool ir_remote_view_input_callback(InputEvent* event, void* context) {
     IRRemoteView* v = context;
 
-    // Long-press OK enters reorder (move) mode
-    if(event->type == InputTypeLong && event->key == InputKeyOk) {
-        with_view_model(
-            v->view,
-            IRRemoteModel * m,
-            {
-                if(m->count > 1 && !m->move_mode) m->move_mode = true;
-            },
-            true);
-        return true;
+    // Back: short = next page (if more than one), long = exit
+    if(event->key == InputKeyBack) {
+        if(event->type == InputTypeShort) {
+            bool paged = false;
+            with_view_model(
+                v->view,
+                IRRemoteModel * m,
+                {
+                    size_t tp = irr_total_pages(m);
+                    if(tp > 1) {
+                        m->page = (m->page + 1) % tp;
+                        m->pressed_slot = -1;
+                        paged = true;
+                    }
+                },
+                true);
+            return paged; // if single page, don't consume -> Back exits
+        }
+        return false; // long/other Back -> navigate out
     }
 
-    // Back: leave move mode (and save) or navigate out
-    if(event->key == InputKeyBack && event->type == InputTypeShort) {
-        bool was_move = false;
+    int slot = irr_key_to_slot(event->key);
+    if(slot < 0) return false;
+
+    if(event->type == InputTypePress) {
+        uint32_t fidx = 0;
+        bool fire = false;
         with_view_model(
             v->view,
             IRRemoteModel * m,
             {
-                if(m->move_mode) {
-                    m->move_mode = false;
-                    was_move = true;
+                size_t idx = m->page * IRR_PER_PAGE + (size_t)slot;
+                if(idx < m->count) {
+                    fidx = m->order ? m->order[idx] : (uint32_t)idx;
+                    m->pressed_slot = slot;
+                    fire = true;
                 }
             },
             true);
-        if(was_move) {
-            if(v->save_callback) v->save_callback(v->save_context);
-            return true;
-        }
-        return false; // navigate back
+        if(fire && v->tx_callback) v->tx_callback(v->tx_context, fidx);
+        return true;
+    } else if(event->type == InputTypeRelease) {
+        with_view_model(v->view, IRRemoteModel * m, { m->pressed_slot = -1; }, true);
+        return true;
     }
-
-    if(event->type == InputTypeShort || event->type == InputTypeRepeat) {
-        // Portrait (ViewOrientationVertical) rotates the d-pad, so accept either
-        // axis: Up/Left = previous, Down/Right = next. Works held any way.
-        if(event->key == InputKeyUp || event->key == InputKeyLeft) {
-            with_view_model(
-                v->view,
-                IRRemoteModel * m,
-                {
-                    if(m->count) {
-                        if(m->move_mode) {
-                            if(m->selected > 0) {
-                                irr_swap(m, m->selected, m->selected - 1);
-                                m->selected--;
-                            }
-                        } else {
-                            if(m->selected == 0)
-                                m->selected = m->count - 1;
-                            else
-                                m->selected--;
-                        }
-                        ir_remote_fix_window(m);
-                    }
-                },
-                true);
-            return true;
-        } else if(event->key == InputKeyDown || event->key == InputKeyRight) {
-            with_view_model(
-                v->view,
-                IRRemoteModel * m,
-                {
-                    if(m->count) {
-                        if(m->move_mode) {
-                            if(m->selected + 1 < m->count) {
-                                irr_swap(m, m->selected, m->selected + 1);
-                                m->selected++;
-                            }
-                        } else {
-                            if(m->selected + 1 >= m->count)
-                                m->selected = 0;
-                            else
-                                m->selected++;
-                        }
-                        ir_remote_fix_window(m);
-                    }
-                },
-                true);
-            return true;
-        } else if(event->key == InputKeyOk && event->type == InputTypeShort) {
-            bool finished_move = false;
-            uint32_t fidx = 0;
-            bool have = false;
-            with_view_model(
-                v->view,
-                IRRemoteModel * m,
-                {
-                    if(m->move_mode) {
-                        m->move_mode = false;
-                        finished_move = true;
-                    } else if(m->count) {
-                        fidx = m->order ? m->order[m->selected] : (uint32_t)m->selected;
-                        have = true;
-                    }
-                },
-                true);
-            if(finished_move) {
-                if(v->save_callback) v->save_callback(v->save_context);
-            } else if(have && v->tx_callback) {
-                v->tx_callback(v->tx_context, fidx);
-            }
-            return true;
-        }
-    }
-    return false;
+    return true; // consume short/long/repeat on d-pad keys
 }
 
 IRRemoteView* ir_remote_view_alloc(void) {
@@ -324,9 +234,8 @@ IRRemoteView* ir_remote_view_alloc(void) {
             m->names = NULL;
             m->order = NULL;
             m->count = 0;
-            m->selected = 0;
-            m->top = 0;
-            m->move_mode = false;
+            m->page = 0;
+            m->pressed_slot = -1;
         },
         true);
     return v;
@@ -363,9 +272,8 @@ void ir_remote_view_set_data(
             m->names = names;
             m->order = order;
             m->count = count;
-            m->selected = 0;
-            m->top = 0;
-            m->move_mode = false;
+            m->page = 0;
+            m->pressed_slot = -1;
         },
         true);
 }

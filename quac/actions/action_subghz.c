@@ -170,24 +170,22 @@ void action_subghz_tx(void* context, const FuriString* action_path, FuriString* 
     flipper_format_file_close(fff_data_file);
     flipper_format_free(fff_data_file);
 
-    // Send like a single button press in Sub-GHz app: protocols TX as if the button
-    // was held for subghz_duration and then finish with their own repeats,
-    // RAW is sent once to the end of file
-    subghz_block_generic_global.endless_tx = !is_raw;
+    // Send the signal. Wait for the protocol's own TX to complete, capped at
+    // subghz_duration so a continuous/endless protocol still stops. (We avoid the
+    // mntm-dev-only subghz_block_generic_global.endless_tx symbol so this loads on
+    // the stable mntm-012 release too.)
+    UNUSED(is_raw);
     if(subghz_txrx_tx_start(txrx, subghz_txrx_get_fff_data(txrx)) != SubGhzTxRxStartTxStateOk) {
         FURI_LOG_E(TAG, "Failed to start TX");
     } else {
         const uint32_t hold_start = furi_get_tick();
         while(!subghz_txrx_tx_is_complete(txrx)) {
-            if(subghz_block_generic_global.endless_tx &&
-               furi_get_tick() - hold_start >= furi_ms_to_ticks(app->settings.subghz_duration)) {
-                // "Release" the button
-                subghz_block_generic_global.endless_tx = false;
+            if(furi_get_tick() - hold_start >= furi_ms_to_ticks(app->settings.subghz_duration)) {
+                break;
             }
             furi_delay_ms(5);
         }
     }
-    subghz_block_generic_global.endless_tx = false;
 
     FURI_LOG_I(TAG, "SUBGHZ: Action complete.");
 
