@@ -19,6 +19,9 @@ void action_ql_resolve(
     FuriString* new_path,
     FuriString* error);
 
+/** Transmit the (first) signal in an .ir file. */
+void action_ir_tx(void* context, const FuriString* action_path, FuriString* error);
+
 /** Transmit the command at `index` within an .ir file. */
 void action_ir_tx_index(
     void* context,

@@ -172,12 +172,68 @@ static void scene_action_ir_remote_save(void* context) {
     furi_string_free(sidecar);
 }
 
-// Fired by the view when the user presses OK on a button (index = FILE command index)
+// Collect the .ir files inside a folder into names[] (pretty labels) + paths[] (full paths).
+static size_t irr_load_folder(App* app) {
+    size_t count = 0;
+    File* dir = storage_file_alloc(app->storage);
+    // First pass: count .ir files
+    if(storage_dir_open(dir, furi_string_get_cstr(app->ir_remote_path))) {
+        FileInfo info;
+        char name[256];
+        while(storage_dir_read(dir, &info, name, sizeof(name))) {
+            if(!(info.flags & FSF_DIRECTORY)) {
+                size_t l = strlen(name);
+                if(l > 3 && strcmp(name + l - 3, ".ir") == 0) count++;
+            }
+        }
+    }
+    storage_dir_close(dir);
+
+    app->ir_remote_names = NULL;
+    app->ir_remote_paths = NULL;
+    if(count == 0) {
+        storage_file_free(dir);
+        return 0;
+    }
+
+    app->ir_remote_names = malloc(sizeof(FuriString*) * count);
+    app->ir_remote_paths = malloc(sizeof(FuriString*) * count);
+    size_t i = 0;
+    if(storage_dir_open(dir, furi_string_get_cstr(app->ir_remote_path))) {
+        FileInfo info;
+        char name[256];
+        while(storage_dir_read(dir, &info, name, sizeof(name)) && i < count) {
+            if(info.flags & FSF_DIRECTORY) continue;
+            size_t l = strlen(name);
+            if(l <= 3 || strcmp(name + l - 3, ".ir") != 0) continue;
+            app->ir_remote_paths[i] =
+                furi_string_alloc_printf("%s/%s", furi_string_get_cstr(app->ir_remote_path), name);
+            // label = filename without .ir, prettified
+            FuriString* label = furi_string_alloc_set_str(name);
+            furi_string_left(label, l - 3); // strip .ir
+            item_prettify_name(label);
+            app->ir_remote_names[i] = label;
+            i++;
+        }
+    }
+    storage_dir_close(dir);
+    storage_file_free(dir);
+    return i;
+}
+
+// Fired by the view when the user presses OK on a button.
+// index = command index within a single .ir (file mode), or paths[] index (folder mode).
 static void scene_action_ir_remote_tx(void* context, uint32_t index) {
     App* app = context;
     notification_message(app->notifications, &sequence_blink_start_blue);
     FuriString* error = furi_string_alloc();
-    action_ir_tx_index(app, app->ir_remote_path, index, error);
+    if(app->ir_remote_folder_mode) {
+        if(index < app->ir_remote_count) {
+            action_ir_tx(app, app->ir_remote_paths[index], error);
+        }
+    } else {
+        action_ir_tx_index(app, app->ir_remote_path, index, error);
+    }
     if(furi_string_size(error)) {
         FURI_LOG_E(TAG, "%s", furi_string_get_cstr(error));
         notification_message(app->notifications, &sequence_error);
@@ -189,9 +245,15 @@ static void scene_action_ir_remote_tx(void* context, uint32_t index) {
 void scene_action_ir_remote_on_enter(void* context) {
     App* app = context;
 
-    // Load every command (file order)
+    // Load button labels: either every command in a single .ir file, or every
+    // .ir file inside a folder (folder mode).
     app->ir_remote_names = NULL;
-    app->ir_remote_count = action_ir_load_names(app, app->ir_remote_path, &app->ir_remote_names);
+    if(app->ir_remote_folder_mode) {
+        app->ir_remote_count = irr_load_folder(app);
+    } else {
+        app->ir_remote_count =
+            action_ir_load_names(app, app->ir_remote_path, &app->ir_remote_names);
+    }
     size_t count = app->ir_remote_count;
 
     // Build display order + the display-label pointer array
@@ -235,5 +297,13 @@ void scene_action_ir_remote_on_exit(void* context) {
         free(app->ir_remote_order);
         app->ir_remote_order = NULL;
     }
+    if(app->ir_remote_paths) {
+        for(size_t i = 0; i < app->ir_remote_count; i++) {
+            if(app->ir_remote_paths[i]) furi_string_free(app->ir_remote_paths[i]);
+        }
+        free(app->ir_remote_paths);
+        app->ir_remote_paths = NULL;
+    }
     app->ir_remote_count = 0;
+    app->ir_remote_folder_mode = false;
 }

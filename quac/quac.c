@@ -65,6 +65,8 @@ App* app_alloc() {
     app->ir_remote_display = NULL;
     app->ir_remote_order = NULL;
     app->ir_remote_count = 0;
+    app->ir_remote_folder_mode = false;
+    app->ir_remote_paths = NULL;
 
     return app;
 }

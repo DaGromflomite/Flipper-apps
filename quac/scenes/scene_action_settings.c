@@ -22,6 +22,8 @@ typedef enum {
     ActionSettingsAddToPlaylist, // Append a remote file to this playlist
     ActionSettingsMoveUp, // Move selected item one position earlier
     ActionSettingsMoveDown, // Move selected item one position later
+    ActionSettingsOpenAsRemote, // Mark a folder as a remote (persists) + open it as one
+    ActionSettingsBrowseFolder, // Un-mark a remote folder so OK browses its files again
 } ActionSettingsIndex;
 
 // Strip a leading "DD_" numeric sort prefix from a filename, if present.
@@ -291,6 +293,27 @@ void scene_action_settings_on_enter(void* context) {
             menu, "Rename", ActionSettingsRename, scene_action_settings_callback, app);
         submenu_add_item(
             menu, "Delete", ActionSettingsDelete, scene_action_settings_callback, app);
+        if(item->type == Item_Group) {
+            FuriString* marker =
+                furi_string_alloc_printf("%s/.remote", furi_string_get_cstr(item->path));
+            bool marked = storage_file_exists(app->storage, furi_string_get_cstr(marker));
+            furi_string_free(marker);
+            if(marked) {
+                submenu_add_item(
+                    menu,
+                    "Browse Files",
+                    ActionSettingsBrowseFolder,
+                    scene_action_settings_callback,
+                    app);
+            } else {
+                submenu_add_item(
+                    menu,
+                    "Open as Remote",
+                    ActionSettingsOpenAsRemote,
+                    scene_action_settings_callback,
+                    app);
+            }
+        }
         size_t n_items = ItemArray_size(app->items_view->items);
         if(app->selected_item > 0) {
             submenu_add_item(
@@ -488,6 +511,46 @@ bool scene_action_settings_on_event(void* context, SceneManagerEvent event) {
             scene_action_reorder(app, +1);
             scene_manager_search_and_switch_to_previous_scene(app->scene_manager, QScene_Items);
             break;
+        case ActionSettingsOpenAsRemote: {
+            consumed = true;
+            if(app->selected_item >= 0 &&
+               (size_t)app->selected_item < ItemArray_size(app->items_view->items)) {
+                Item* item = ItemArray_get(app->items_view->items, app->selected_item);
+                // Persist: mark the folder as a remote so opening it (OK) always does this
+                FuriString* marker =
+                    furi_string_alloc_printf("%s/.remote", furi_string_get_cstr(item->path));
+                File* mf = storage_file_alloc(app->storage);
+                if(storage_file_open(
+                       mf, furi_string_get_cstr(marker), FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+                    storage_file_close(mf);
+                }
+                storage_file_free(mf);
+                furi_string_free(marker);
+                // Open it now
+                app->ir_remote_folder_mode = true;
+                furi_string_set(app->ir_remote_path, item->path);
+                furi_string_set(app->ir_remote_src, item->path);
+                furi_string_set(app->ir_remote_title, item->name);
+                scene_manager_next_scene(app->scene_manager, QScene_ActionIRRemote);
+            }
+        } break;
+        case ActionSettingsBrowseFolder: {
+            consumed = true;
+            if(app->selected_item >= 0 &&
+               (size_t)app->selected_item < ItemArray_size(app->items_view->items)) {
+                Item* item = ItemArray_get(app->items_view->items, app->selected_item);
+                // Remove the remote marker, then navigate into the folder to browse files
+                FuriString* marker =
+                    furi_string_alloc_printf("%s/.remote", furi_string_get_cstr(item->path));
+                storage_common_remove(app->storage, furi_string_get_cstr(marker));
+                furi_string_free(marker);
+                app->depth++;
+                ItemsView* nv = item_get_items_view_from_path(app, item->path);
+                item_items_view_free(app->items_view);
+                app->items_view = nv;
+                scene_manager_next_scene(app->scene_manager, QScene_Items);
+            }
+        } break;
         case ActionSettingsCreatePlaylist:
             consumed = true;
             scene_manager_next_scene(app->scene_manager, QScene_ActionCreatePlaylist);

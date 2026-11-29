@@ -123,6 +123,7 @@ static bool scene_items_try_open_ir_remote(App* app, Item* item) {
     }
 
     if(!furi_string_size(err2) && action_ir_count_signals(app, real) > 1) {
+        app->ir_remote_folder_mode = false; // single-file mode
         furi_string_set(app->ir_remote_path, real); // resolved .ir to read signals from
         furi_string_set(app->ir_remote_src, item->path); // .ql/.ir item — order sidecar lives here
         furi_string_set(app->ir_remote_title, item->name);
@@ -148,11 +149,26 @@ bool scene_items_on_event(void* context, SceneManagerEvent event) {
             if(app->selected_item < (int)ItemArray_size(app->items_view->items)) {
                 Item* item = ItemArray_get(app->items_view->items, app->selected_item);
                 if(item->type == Item_Group) {
-                    app->depth++;
-                    ItemsView* new_items = item_get_items_view_from_path(app, item->path);
-                    item_items_view_free(app->items_view);
-                    app->items_view = new_items;
-                    scene_manager_next_scene(app->scene_manager, QScene_Items);
+                    // A folder marked with a hidden ".remote" file opens as an IR remote
+                    FuriString* marker = furi_string_alloc_printf(
+                        "%s/.remote", furi_string_get_cstr(item->path));
+                    bool is_remote =
+                        storage_file_exists(app->storage, furi_string_get_cstr(marker));
+                    furi_string_free(marker);
+
+                    if(is_remote) {
+                        app->ir_remote_folder_mode = true;
+                        furi_string_set(app->ir_remote_path, item->path);
+                        furi_string_set(app->ir_remote_src, item->path);
+                        furi_string_set(app->ir_remote_title, item->name);
+                        scene_manager_next_scene(app->scene_manager, QScene_ActionIRRemote);
+                    } else {
+                        app->depth++;
+                        ItemsView* new_items = item_get_items_view_from_path(app, item->path);
+                        item_items_view_free(app->items_view);
+                        app->items_view = new_items;
+                        scene_manager_next_scene(app->scene_manager, QScene_Items);
+                    }
                 } else {
                     FURI_LOG_I(
                         TAG, "Initiating item action: %s", furi_string_get_cstr(item->name));

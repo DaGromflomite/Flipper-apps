@@ -63,6 +63,8 @@ typedef struct App {
     FuriString** ir_remote_display; // command labels in DISPLAY order (owned array, borrowed strs)
     uint32_t* ir_remote_order; // display position -> file command index (owned)
     size_t ir_remote_count;
+    bool ir_remote_folder_mode; // true = remote built from a folder of .ir files
+    FuriString** ir_remote_paths; // folder mode: one .ir file path per button (owned)
 
     struct {
         QuacAppLayout layout; // Defaults to Portrait
