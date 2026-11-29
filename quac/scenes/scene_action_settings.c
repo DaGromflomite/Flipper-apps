@@ -124,7 +124,9 @@ bool scene_action_settings_delete(App* app) {
     DialogMessage* dialog = dialog_message_alloc();
     dialog_message_set_header(dialog, "Delete?", 64, 0, AlignCenter, AlignTop);
     FuriString* text = furi_string_alloc();
-    furi_string_printf(text, "%s\n\n%s", furi_string_get_cstr(item->name), "Are you sure?");
+    const char* confirm_msg =
+        (item->type == Item_Group) ? "Delete folder & ALL contents?" : "Are you sure?";
+    furi_string_printf(text, "%s\n\n%s", furi_string_get_cstr(item->name), confirm_msg);
     dialog_message_set_text(dialog, furi_string_get_cstr(text), 64, 18, AlignCenter, AlignTop);
     dialog_message_set_buttons(dialog, "Cancel", NULL, "OK");
     DialogMessageButton button = dialog_message_show(app->dialog, dialog);
@@ -133,21 +135,21 @@ bool scene_action_settings_delete(App* app) {
         FuriString* current_path = furi_string_alloc();
         path_extract_dirname(furi_string_get_cstr(item->path), current_path);
 
-        FS_Error fs_result = storage_common_remove(app->storage, furi_string_get_cstr(item->path));
-        if(fs_result == FSE_OK) {
-            success = true;
-            FURI_LOG_I(TAG, "Deleted file: %s", furi_string_get_cstr(item->path));
-            // ItemsView* new_items = item_get_items_view_from_path(app, current_path);
-            // item_items_view_free(app->items_view);
-            // app->items_view = new_items;
+        bool removed;
+        if(item->type == Item_Group) {
+            // Folders may hold files/subfolders: remove the whole tree
+            removed =
+                storage_simply_remove_recursive(app->storage, furi_string_get_cstr(item->path));
         } else {
-            FURI_LOG_E(
-                TAG, "Error deleting file! Error=%s", filesystem_api_error_get_desc(fs_result));
-            FuriString* error_msg = furi_string_alloc();
-            furi_string_printf(
-                error_msg, "Delete failed!\nError: %s", filesystem_api_error_get_desc(fs_result));
-            dialog_message_show_storage_error(app->dialog, furi_string_get_cstr(error_msg));
-            furi_string_free(error_msg);
+            removed =
+                (storage_common_remove(app->storage, furi_string_get_cstr(item->path)) == FSE_OK);
+        }
+        if(removed) {
+            success = true;
+            FURI_LOG_I(TAG, "Deleted: %s", furi_string_get_cstr(item->path));
+        } else {
+            FURI_LOG_E(TAG, "Delete failed: %s", furi_string_get_cstr(item->path));
+            dialog_message_show_storage_error(app->dialog, "Delete failed!");
         }
 
         furi_string_free(current_path);

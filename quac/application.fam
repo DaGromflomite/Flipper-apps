@@ -1,8 +1,8 @@
 # For details & more options, see documentation/AppManifests.md in firmware repo
 
 App(
-    appid="quac",  # Must be unique
-    name="Quac!",  # Displayed in menus
+    appid="quac",  # Must be unique (kept as 'quac' so /ext/apps_data/quac data/playlists persist)
+    name="Quac XR",  # Displayed in menus
     apptype=FlipperAppType.EXTERNAL,
     entry_point="quac_app",
     stack_size=4 * 1024,  # Increased for picopass emulation
