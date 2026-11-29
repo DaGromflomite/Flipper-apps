@@ -301,7 +301,7 @@ void scene_action_settings_on_enter(void* context) {
             if(marked) {
                 submenu_add_item(
                     menu,
-                    "Browse Files",
+                    "Turn Off Remote",
                     ActionSettingsBrowseFolder,
                     scene_action_settings_callback,
                     app);
@@ -539,17 +539,14 @@ bool scene_action_settings_on_event(void* context, SceneManagerEvent event) {
             if(app->selected_item >= 0 &&
                (size_t)app->selected_item < ItemArray_size(app->items_view->items)) {
                 Item* item = ItemArray_get(app->items_view->items, app->selected_item);
-                // Remove the remote marker, then navigate into the folder to browse files
+                // Turn off remote mode: just remove the hidden marker. The folder
+                // becomes a normal folder again (opening it browses its files).
                 FuriString* marker =
                     furi_string_alloc_printf("%s/.remote", furi_string_get_cstr(item->path));
                 storage_common_remove(app->storage, furi_string_get_cstr(marker));
                 furi_string_free(marker);
-                app->depth++;
-                ItemsView* nv = item_get_items_view_from_path(app, item->path);
-                item_items_view_free(app->items_view);
-                app->items_view = nv;
-                scene_manager_next_scene(app->scene_manager, QScene_Items);
             }
+            scene_manager_search_and_switch_to_previous_scene(app->scene_manager, QScene_Items);
         } break;
         case ActionSettingsCreatePlaylist:
             consumed = true;
