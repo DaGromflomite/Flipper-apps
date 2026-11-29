@@ -118,9 +118,13 @@ static void ir_remote_view_draw_callback(Canvas* canvas, void* context) {
         canvas, 32, 1, AlignCenter, AlignTop, m->title[0] ? m->title : "IR Remote");
     canvas_set_font(canvas, FontSecondary);
     if(m->count) {
-        char sub[20];
-        snprintf(
-            sub, sizeof(sub), "Page %u/%u", (unsigned)(m->page + 1), (unsigned)irr_total_pages(m));
+        char sub[24];
+        size_t tp = irr_total_pages(m);
+        if(tp > 1) {
+            snprintf(sub, sizeof(sub), "%u/%u  hold OK=pg", (unsigned)(m->page + 1), (unsigned)tp);
+        } else {
+            snprintf(sub, sizeof(sub), "press a button");
+        }
         elements_multiline_text_aligned(canvas, 32, 13, AlignCenter, AlignTop, sub);
     }
     canvas_draw_line(canvas, 0, 23, 64, 23);
@@ -139,11 +143,10 @@ static void ir_remote_view_draw_callback(Canvas* canvas, void* context) {
             canvas, m->pressed_slot == slot, 0, IRR_SLOT_Y[slot], label, IRR_SLOT_ICON[slot]);
     }
 
-    // Footer: Back pages through / hold to exit
+    // Footer: Back exits
     canvas_set_font(canvas, FontSecondary);
     irr_draw_icon(canvas, 6, 124, IRRIconBack);
-    const char* foot = (irr_total_pages(m) > 1) ? "next pg" : "exit";
-    elements_multiline_text_aligned(canvas, 12, 128, AlignLeft, AlignBottom, foot);
+    elements_multiline_text_aligned(canvas, 12, 128, AlignLeft, AlignBottom, "exit");
 }
 
 static int irr_key_to_slot(InputKey key) {
@@ -166,31 +169,40 @@ static int irr_key_to_slot(InputKey key) {
 static bool ir_remote_view_input_callback(InputEvent* event, void* context) {
     IRRemoteView* v = context;
 
-    // Back: short = next page (if more than one), long = exit
+    // Back ALWAYS exits the remote (do not consume -> view dispatcher navigates back)
     if(event->key == InputKeyBack) {
-        if(event->type == InputTypeShort) {
-            bool paged = false;
-            with_view_model(
-                v->view,
-                IRRemoteModel * m,
-                {
-                    size_t tp = irr_total_pages(m);
-                    if(tp > 1) {
-                        m->page = (m->page + 1) % tp;
-                        m->pressed_slot = -1;
-                        paged = true;
-                    }
-                },
-                true);
-            return paged; // if single page, don't consume -> Back exits
-        }
-        return false; // long/other Back -> navigate out
+        return false;
     }
 
     int slot = irr_key_to_slot(event->key);
     if(slot < 0) return false;
 
+    // Hold OK to flip to the next page (when the remote has more than 5 buttons)
+    if(slot == 0 && event->type == InputTypeLong) {
+        with_view_model(
+            v->view,
+            IRRemoteModel * m,
+            {
+                size_t tp = irr_total_pages(m);
+                if(tp > 1) m->page = (m->page + 1) % tp;
+                m->pressed_slot = -1;
+            },
+            true);
+        return true;
+    }
+
+    // Press: show the button as pressed
     if(event->type == InputTypePress) {
+        with_view_model(v->view, IRRemoteModel * m, { m->pressed_slot = slot; }, true);
+        return true;
+    }
+    // Release: clear the pressed state
+    if(event->type == InputTypeRelease) {
+        with_view_model(v->view, IRRemoteModel * m, { m->pressed_slot = -1; }, true);
+        return true;
+    }
+    // Short tap: transmit that button's command
+    if(event->type == InputTypeShort) {
         uint32_t fidx = 0;
         bool fire = false;
         with_view_model(
@@ -200,18 +212,14 @@ static bool ir_remote_view_input_callback(InputEvent* event, void* context) {
                 size_t idx = m->page * IRR_PER_PAGE + (size_t)slot;
                 if(idx < m->count) {
                     fidx = m->order ? m->order[idx] : (uint32_t)idx;
-                    m->pressed_slot = slot;
                     fire = true;
                 }
             },
-            true);
+            false);
         if(fire && v->tx_callback) v->tx_callback(v->tx_context, fidx);
         return true;
-    } else if(event->type == InputTypeRelease) {
-        with_view_model(v->view, IRRemoteModel * m, { m->pressed_slot = -1; }, true);
-        return true;
     }
-    return true; // consume short/long/repeat on d-pad keys
+    return true; // consume repeats etc. on d-pad keys
 }
 
 IRRemoteView* ir_remote_view_alloc(void) {
