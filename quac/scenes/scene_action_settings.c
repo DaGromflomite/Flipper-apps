@@ -298,6 +298,8 @@ void scene_action_settings_on_enter(void* context) {
             submenu_add_item(
                 menu, "Move Down", ActionSettingsMoveDown, scene_action_settings_callback, app);
         }
+        submenu_add_item(
+            menu, "Add to Playlist", ActionSettingsAddToPlaylist, scene_action_settings_callback, app);
     } else {
         submenu_set_header(menu, furi_string_get_cstr(app->items_view->name));
     }
@@ -308,6 +310,8 @@ void scene_action_settings_on_enter(void* context) {
         menu, "Import Link Here", ActionSettingsImportLink, scene_action_settings_callback, app);
     submenu_add_item(
         menu, "Create Group", ActionSettingsCreateGroup, scene_action_settings_callback, app);
+    submenu_add_item(
+        menu, "Create Playlist", ActionSettingsCreatePlaylist, scene_action_settings_callback, app);
 
     view_dispatcher_switch_to_view(app->view_dispatcher, QView_SubMenu);
 }
@@ -482,6 +486,65 @@ bool scene_action_settings_on_event(void* context, SceneManagerEvent event) {
             scene_action_reorder(app, +1);
             scene_manager_search_and_switch_to_previous_scene(app->scene_manager, QScene_Items);
             break;
+        case ActionSettingsCreatePlaylist:
+            consumed = true;
+            scene_manager_next_scene(app->scene_manager, QScene_ActionCreatePlaylist);
+            break;
+        case ActionSettingsAddToPlaylist: {
+            consumed = true;
+            if(app->selected_item < 0 ||
+               (size_t)app->selected_item >= ItemArray_size(app->items_view->items)) {
+                scene_manager_previous_scene(app->scene_manager);
+                break;
+            }
+            Item* item = ItemArray_get(app->items_view->items, app->selected_item);
+            // Resolve the action's real path (follow a .ql link)
+            FuriString* add_path = furi_string_alloc();
+            FuriString* err = furi_string_alloc();
+            if(item->is_link) {
+                action_ql_resolve(app, item->path, add_path, err);
+            } else {
+                furi_string_set(add_path, item->path);
+            }
+            if(furi_string_size(err)) {
+                dialog_message_show_storage_error(app->dialog, furi_string_get_cstr(err));
+                furi_string_free(add_path);
+                furi_string_free(err);
+                break;
+            }
+            // Pick the target .qpl playlist to append to
+            FuriString* target = scene_action_get_file_to_import_alloc(app);
+            if(target && furi_string_size(target)) {
+                char ext[MAX_EXT_LEN] = {0};
+                path_extract_extension(target, ext, MAX_EXT_LEN);
+                if(strcmp(ext, ".qpl") != 0) {
+                    dialog_message_show_storage_error(
+                        app->dialog, "Pick a .qpl playlist file");
+                } else {
+                    File* f = storage_file_alloc(app->storage);
+                    if(storage_file_open(
+                           f, furi_string_get_cstr(target), FSAM_WRITE, FSOM_OPEN_APPEND)) {
+                        storage_file_write(
+                            f,
+                            furi_string_get_cstr(add_path),
+                            furi_string_size(add_path));
+                        storage_file_write(f, "\n", 1);
+                        storage_file_close(f);
+                        FURI_LOG_I(
+                            TAG,
+                            "Added %s to %s",
+                            furi_string_get_cstr(add_path),
+                            furi_string_get_cstr(target));
+                    } else {
+                        dialog_message_show_storage_error(app->dialog, "Add to Playlist failed!");
+                    }
+                    storage_file_free(f);
+                }
+            }
+            if(target) furi_string_free(target);
+            furi_string_free(add_path);
+            furi_string_free(err);
+        } break;
         }
     }
 

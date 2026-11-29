@@ -10,6 +10,7 @@ typedef enum {
     QScene_ActionIRList,
     QScene_About,
     QScene_ActionIRRemote,
+    QScene_ActionCreatePlaylist,
     QScene_count
 } appScenes;
 

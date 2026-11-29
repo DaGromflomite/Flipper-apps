@@ -1,14 +1,5 @@
 # Quac! Remote
 
-> **Fork note (DaGromflomite).** This is a fork of [rdefeo/quac](https://github.com/rdefeo/quac).
-> Added an **XRemote-style on-screen IR remote**: an `.ir` file saved as a Quac link (`.ir.ql`)
-> opens as a portrait button remote instead of just firing its first command. Features:
-> smart default button order (Power → Input → arrows → Vol → …), in-remote button reordering
-> (long-press OK to grab, move, saved per-remote to a hidden `.order` sidecar), and folder item
-> **Move Up / Move Down**. The remote view's button/icon drawing is ported from
-> [kala13x/flipper-xremote](https://github.com/kala13x/flipper-xremote) (XRemote, GPLv3). See the
-> repository root README for full credits. GPLv3.
-
 ## Quick Action Remote Control for Flipperzero
 
 Get the latest version:
