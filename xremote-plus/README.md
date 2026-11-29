@@ -8,6 +8,10 @@ so you don't have to scroll through a huge IR library every time.
 >
 > **Can't find Saved or Settings?** The app opens straight into your last remote. Press **Back twice** to reach the main menu.
 
+## ☕ Support
+
+Like the app? You can support development here: **[buymeacoffee.com/dagromflomite](https://buymeacoffee.com/dagromflomite)** 🙏
+
 ## What's new
 
 | Feature | Where | What it does |

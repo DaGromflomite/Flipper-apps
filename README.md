@@ -8,6 +8,10 @@ Built and tested against Momentum firmware (API 87.1). All apps are GPLv3.
 | [**quac**](./quac) | Quac! (Quick Action) remote, extended with an **XRemote-style on-screen IR remote**: save a whole `.ir` file (e.g. `LG_C1`) as one renamable item that opens as a navigable button remote, with a smart default button order, in-app button reordering (saved per remote), and folder item Move Up/Down. |
 | [**xremote-plus**](./xremote-plus) | XRemote for Flipper Zero + Last Remote, Favorites and Auto-Open Last. |
 
+## ☕ Support
+
+If these apps are useful to you, you can support development here: **[buymeacoffee.com/dagromflomite](https://buymeacoffee.com/dagromflomite)** 🙏
+
 ## Building
 
 Each app is a standard `ufbt` project. From inside an app's folder:

@@ -1,4 +1,50 @@
-# Quac! Remote
+# Quac XR
+
+> **Quac XR** is a fork of [rdefeo/quac](https://github.com/rdefeo/quac) by **DaGromflomite** that adds
+> an **XRemote-style on-screen IR remote** (and more) on top of Quac's quick-action launcher.
+> The `appid` is kept as `quac`, so your existing data and playlists under `/ext/apps_data/quac` are untouched.
+> Built and tested against Momentum **mntm-012** (loads on mntm-dev too). GPLv3.
+
+## ☕ Support
+
+If this app is useful to you, you can support development here: **[buymeacoffee.com/dagromflomite](https://buymeacoffee.com/dagromflomite)** 🙏
+
+## Quac XR additions
+
+### Open a saved `.ir` remote as an on-screen remote
+
+Quac XR shows IR remotes the way **[XRemote](https://github.com/kala13x/flipper-xremote)** does — a page of
+on-screen buttons mapped to the d-pad — instead of a flat list of commands. There are two ways to get a remote:
+
+* **A whole `.ir` file (one item):** save a link to a multi-command `.ir` with **Import Link Here**
+  (it appears as a single item, e.g. `LG_C1`). Opening it opens the remote.
+* **A folder of individual `.ir` files:** if your remote is a folder of separate command files
+  (`Power.ir`, `Vol_up.ir`, …), long-press the folder (**Hold Right**) → **Open as Remote**. It gathers
+  every `.ir` in the folder and shows them as the remote. This **persists** (a hidden `.remote` marker is
+  written), so from then on just pressing **OK** on that folder opens the remote. To undo it, long-press the
+  folder → **Turn Off Remote**.
+
+### Remote controls
+
+* **Up / Down / Left / Right** — the **four buttons** shown on the current page (press to transmit)
+* **OK** — next page
+* **Back** — previous page
+* **Hold Back** — close the remote
+
+Remotes with more than four commands are split across pages (the header shows `Page 1/7`, etc.). Buttons are
+ordered with a smart default (Power → Input → arrows → Vol → Ch → Mute → digits → the rest); the order is
+saved per-remote.
+
+### Other additions
+
+* **In-app playlist builder** — long-press → **Create Playlist** (makes a `.qpl`), and **Add to Playlist**
+  (appends the selected action to a playlist you pick).
+* **Reorder items** — long-press any item → **Move Up** / **Move Down**.
+* **Delete whole folders** — Delete now removes a folder and everything inside it (with a confirmation).
+
+The button/icon drawing in the remote view is ported from [kala13x/flipper-xremote](https://github.com/kala13x/flipper-xremote) (GPLv3, © 2023 Sandro Kalatozishvili). See the repository root for full credits.
+
+---
 
 ## Quick Action Remote Control for Flipperzero
 
