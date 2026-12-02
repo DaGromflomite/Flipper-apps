@@ -17,6 +17,7 @@
 #include <gui/modules/dialog_ex.h>
 #include <storage/storage.h>
 #include <dialogs/dialogs.h>
+#include <expansion/expansion.h>
 #include <momentum/momentum.h>
 
 #define TAG "BeaconSpam"
@@ -24,7 +25,7 @@
 #define MAX_SSIDS   64
 #define SSID_MAXLEN 32
 #define NAME_MAXLEN 32
-#define BAUDRATE    230400
+#define BAUDRATE    115200
 
 #define SAVE_DIR  EXT_PATH("apps_data/beacon_spam")
 #define LISTS_DIR SAVE_DIR "/lists"
@@ -131,6 +132,13 @@ typedef struct {
 static void beacon_send(App* app, const char* s) {
     if(app->serial) {
         furi_hal_serial_tx(app->serial, (const uint8_t*)s, strlen(s));
+    }
+}
+
+static void beacon_rx_cb(FuriHalSerialHandle* handle, FuriHalSerialRxEvent event, void* context) {
+    UNUSED(context);
+    if(event == FuriHalSerialRxEventData) {
+        (void)furi_hal_serial_async_rx(handle); // drain the board's output
     }
 }
 
@@ -368,16 +376,19 @@ static void do_transmit(App* app) {
         show_popup(app, "No List", "Make a List or Pick List first");
         return;
     }
+    // Pager-style generous pacing: let Marauder settle after clearing, and
+    // add each SSID slowly so none of the 'ssid -a -n' commands get dropped.
     beacon_send(app, "stopscan\n");
-    furi_delay_ms(150);
+    furi_delay_ms(400);
     beacon_send(app, "clearlist -s\n");
-    furi_delay_ms(200);
+    furi_delay_ms(1000);
     char buf[SSID_MAXLEN + 24];
     for(size_t i = 0; i < app->ssid_count; i++) {
         snprintf(buf, sizeof(buf), "ssid -a -n \"%s\"\n", app->ssids[i]);
         beacon_send(app, buf);
-        furi_delay_ms(60);
+        furi_delay_ms(250);
     }
+    furi_delay_ms(400);
     beacon_send(app, "attack -t beacon -l\n");
     app->transmitting = true;
     snprintf(
@@ -632,6 +643,7 @@ static App* app_alloc(void) {
     app->serial = furi_hal_serial_control_acquire(momentum_settings.uart_esp_channel);
     if(app->serial) {
         furi_hal_serial_init(app->serial, BAUDRATE);
+        furi_hal_serial_async_rx_start(app->serial, beacon_rx_cb, app, false);
     }
 
     view_dispatcher_attach_to_gui(app->vd, app->gui, ViewDispatcherTypeFullscreen);
@@ -641,6 +653,7 @@ static App* app_alloc(void) {
 static void app_free(App* app) {
     if(app->serial) {
         // leave the board doing whatever it was told; just release the UART
+        furi_hal_serial_async_rx_stop(app->serial);
         furi_hal_serial_deinit(app->serial);
         furi_hal_serial_control_release(app->serial);
         app->serial = NULL;
@@ -674,9 +687,37 @@ static void app_free(App* app) {
 
 int32_t beacon_spam_app(void* p) {
     UNUSED(p);
+
+    // Disable Momentum's expansion-module service so it doesn't hold the GPIO
+    // UART, and power the board over OTG (5V) - same as the Marauder companion.
+    Expansion* expansion = furi_record_open(RECORD_EXPANSION);
+    expansion_disable(expansion);
+
+    uint8_t attempts = 0;
+    bool otg_was_enabled = furi_hal_power_is_otg_enabled();
+    while(!furi_hal_power_is_otg_enabled() && attempts++ < 5) {
+        furi_hal_power_enable_otg();
+        furi_delay_ms(10);
+    }
+    furi_delay_ms(200);
+
     App* app = app_alloc();
+
+    // Wake the board (Marauder expects a couple of bytes to kick its CLI)
+    for(int i = 0; i < 2; i++) {
+        furi_delay_ms(500);
+        beacon_send(app, "w");
+    }
+
     view_dispatcher_switch_to_view(app->vd, ViewSubmenu);
     view_dispatcher_run(app->vd);
     app_free(app);
+
+    if(furi_hal_power_is_otg_enabled() && !otg_was_enabled) {
+        furi_hal_power_disable_otg();
+    }
+    expansion_enable(expansion);
+    furi_record_close(RECORD_EXPANSION);
+
     return 0;
 }

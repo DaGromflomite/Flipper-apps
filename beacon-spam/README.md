@@ -89,6 +89,24 @@ gromflomite head.
 `stopscan`, `clearlist -s`, `ssid -a -n "<name>"`, `ssid -a -r -g 20`,
 `attack -t beacon -l`.
 
+**Looping:** `attack -t beacon -l` broadcasts the whole list and keeps rotating
+through it continuously until `stopscan` — so people watching their WiFi list
+see the names keep rolling in. The app sends it once; **Stop Transmitting** ends it.
+
+## Technical note (baud rate)
+
+The dev board's **Flipper-facing UART runs at 115200**, so the app talks to it
+at 115200 (not 230400). On startup it disables Momentum's expansion-module
+service (which otherwise holds the GPIO UART) and enables OTG power, mirroring
+the Marauder companion app.
+
+## Verified
+
+Tested on hardware 2026-12-01: a 40-SSID list broadcast and confirmed on a
+Pixel 8 Pro, a Samsung tablet and an iPhone — a single scan caught a rotating
+subset, and across scans the full list (both start/end markers included) rolled
+through. Stop Transmitting cleared the air.
+
 ## License
 
 GPLv3. Built with the help of Claude; design, testing and the DaGromflomite
